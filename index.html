@@ -3,22 +3,30 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ハンガー投げ・音量調整版</title>
+<title>Hanger Toss | ハンガー投げ</title>
+<meta name="author" content="murasa_me">
 <style>
   html, body { margin: 0; padding: 0; background: #332a36; height: 100%; }
-  body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; background: #fff3dc; width: min(100vw, 177.777vh, 1200px); height: auto; aspect-ratio: 16 / 9; touch-action: none; }
+  body { display:grid; place-items:center; overflow:hidden; }
+  #play-area { position:relative; width:min(100vw, 177.777dvh, 1200px); }
+  canvas { display:block; width:100%; height:auto; background:#fff3dc; touch-action:none; }
+  #loading { position:absolute; inset:0; display:grid; place-items:center; background:#fff3dc; color:#403047; text-align:center; font:600 16px system-ui,sans-serif; }
+  #loading[hidden] { display:none; }
+  @media (max-aspect-ratio:4/5) { #play-area { width:min(100vw, 72.5dvh, 580px); } }
 </style>
 </head>
 <body>
-<canvas id="game" width="960" height="540"></canvas>
+<main id="play-area">
+<canvas id="game" width="960" height="540" aria-label="Hanger Toss"></canvas>
+<div id="loading" role="status"><span>Loading Hanger Toss…<br>読み込み中</span></div>
+</main>
+<script src="https://www.youtube.com/game_api/v1"></script>
 <script>
 'use strict';
 /* ============================================================
    ハンガー投げ（仮） — v25 (instructions 001-034, 025 cancelled)
    Single-file build. All drawing is code-drawn Canvas.
    No external files, no fetch, works on file://.
-   Sound: WebAudio synthesis only. Best: localStorage 'hanger-toss-best-four-stage'.
    ============================================================ */
 
 /* ---------- constants (all provisional, per spec) ---------- */
@@ -110,14 +118,8 @@ var END_MODE_BTN = { x: 489, y: 263, w: 239, h: 53 };
 var VS_RETRY_BTN = { x: 232, y: 263, w: 155, h: 53 };
 var VS_MODE_BTN = { x: 402, y: 263, w: 156, h: 53 };
 var VS_NPC_BTN = { x: 573, y: 263, w: 155, h: 53 };
-var SHARE_BTN = { x: 315, y: 353, w: 150, h: 39 };
-var COPY_BTN = { x: 481, y: 353, w: 164, h: 39 };
 var RESULT_MENU_BTN = { x: 492, y: 392, w: 236, h: 48 };
 var RESULT_RETRY_BTN = { x: 232, y: 392, w: 236, h: 48 };
-var RESULT_SHARE_BTN = { x: 232, y: 401, w: 112, h: 34 };
-var RESULT_COPY_BTN = { x: 354, y: 401, w: 114, h: 34 };
-/* v36 (045): the link in the share text (switch to the CrazyGames URL after publication). */
-var GAME_URL = 'https://kodekusu-svg.github.io/hanger-toss/';
 /* v35 (044): Endless + VS constants. */
 var ENDLESS_THROWS_PER_RING = 5; /* provisional (仮): throws allowed per ○ in Endless */
 var ENDLESS_T_STEP = 0.10; /* provisional (仮): rod-t increase per Endless hook */
@@ -195,8 +197,6 @@ var STR = {
     roundWinYou: 'あなたのラウンド！', roundWinNpc: 'NPCのラウンド…',
     endlessOver: 'ゲームオーバー', changeNpc: '相手を変える', toModeSelect: 'モード選択へ',
     retryEndless: 'もう一度', retryVs: 'もう一度対戦',
-    share: 'シェア',
-    copyImage: '画像をコピー', copyDone: 'コピーした！', copyDl: '保存した', /* v37 (046): copy-image button + brief feedback labels */
     helpBody: '1. 中央パネルのハンガーをクリックして掴む（掴む場所で回転が変わる）。\n2. 右の角度ウィンドウをクリック／ドラッグして角度を決める（10°〜80°）。\n3. 下の「投げる」ボタンを長押し→離して投げる。Spaceキーでも同じ。\n4. フックがポールの○に引っかかったら、その場でその○は成功。次のステージへ進む。3つのステージを全部クリアしたらクリア。\n5. 判定はかなりシビア。ワイヤーが○に当たると跳ね返る。○がフックの「？」の中にちょうど収まったときだけ引っかかる。ポールは○以外ただの背景。\n6. Rキー：飛行中のハンガーが複数あるときは一番新しい1本だけ落とす（投数は増えない）。\n7. ノーマルを3ステージクリアするとモード選択が出る。エンドレス（○がどんどん遠くなる）とVS（NPCと先に引っかけた方が勝ち）で遊べる。'
   },
   en: {
@@ -217,8 +217,6 @@ var STR = {
     roundWinYou: 'Your round!', roundWinNpc: 'NPC round...',
     endlessOver: 'GAME OVER', changeNpc: 'Change NPC', toModeSelect: 'Mode select',
     retryEndless: 'Retry', retryVs: 'Rematch',
-    share: 'Share',
-    copyImage: 'Copy image', copyDone: 'Copied!', copyDl: 'Saved', /* v37 (046): copy-image button + brief feedback labels */
     helpBody: '1. Click the hanger in the center panel to grab it (grip changes the spin).\n2. Click / drag the angle window to set the angle (10°-80°).\n3. Hold and release the THROW button (or Space) to throw.\n4. Hook a band on a pole and it counts at once. You move on to the next stage. Clear all 3 stages to win.\n5. The judgment is very strict. The wire bounces off the band. It only catches when the band center fits exactly inside the hook loop. The rest of the pole is just background.\n6. R: drop only the newest mid-flight hanger (no extra throw counted).\n7. Clear the 3 Normal stages to open the mode select. Endless (each hook moves the band further) and VS (first to hook beats the NPC) are there.'
   }
 };
@@ -246,13 +244,14 @@ var pulseWave=null, noiseBuffer=null, soundNodes=[];
 var musicBeat=0, musicNext=null, musicDuckedUntil=0, lastMusicGain=-1, lastFxGain=-1;
 var soundGateTimes=Object.create(null);
 function ensureAudio() {
+  if (!canInteract() || !platform.audio) return;
   try {
     if (!actx) {
       var AC=typeof window!=='undefined'&&(window.AudioContext||window.webkitAudioContext);
       if (!AC) return;
       actx=new AC();
       masterGain=actx.createGain();
-      masterGain.gain.value=VOLUME_GAINS[game.volume];
+      masterGain.gain.value=platform.audio?VOLUME_GAINS[game.volume]:0;
       masterGain.connect(actx.destination);
       musicGain=actx.createGain();musicGain.gain.value=0;musicGain.connect(masterGain);
       fxGain=actx.createGain();fxGain.gain.value=0;fxGain.connect(masterGain);
@@ -278,8 +277,7 @@ function ensureAudio() {
   }
 }
 function audioAllowed() {
-  return !!actx&&game.volume>0&&!game.paused&&!game.showHelp&&
-    (typeof document==='undefined'||!document.hidden);
+  return !!actx&&platform.audio&&!platform.paused&&game.volume>0&&!game.paused&&!game.showHelp;
 }
 function audioGate(name,seconds) {
   if(!audioAllowed())return false;
@@ -1138,27 +1136,106 @@ function findNpcSolution() {
   return best || { grip: grips[0], angle: 45, power: 50 };
 }
 /* ---------- game state ---------- */
-function loadBest() {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    var v = localStorage.getItem('hanger-toss-best-four-stage');
-    return v === null ? null : parseInt(v, 10);
-  } catch (e) { return null; }
+
+/* In the standalone submission preview, progress stays in session memory. */
+var sdk=typeof ytgame!=='undefined'&&ytgame.IN_PLAYABLES_ENV?ytgame:null;
+var platform={audio:!sdk,paused:false,loaded:!sdk,ready:false,saveIssue:false,dirty:false,saving:false,notified:false};
+var profile={version:1,best:null,endBest:null,throws:0,theme:0};
+var frameId=null;
+function canInteract(){return platform.ready&&!platform.paused;}
+function boundedInt(n,min,max){return Number.isSafeInteger(n)&&n>=min&&n<=max;}
+function decodeProfile(raw){
+  if(raw==null||raw==='')return profile;
+  var v=JSON.parse(raw);
+  if(!v||v.version!==1)throw new Error('Unrecognized save version');
+  return {version:1,best:boundedInt(v.best,1,Number.MAX_SAFE_INTEGER)?v.best:null,
+    endBest:boundedInt(v.endBest,0,Number.MAX_SAFE_INTEGER)?v.endBest:null,
+    throws:boundedInt(v.throws,0,Number.MAX_SAFE_INTEGER)?v.throws:0,
+    theme:boundedInt(v.theme,0,3)?v.theme:0};
 }
-function saveBest(v) {
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem('hanger-toss-best-four-stage', String(v)); } catch (e) {}
+function queueProfileSave(){
+  if(!sdk||!platform.loaded)return;
+  platform.dirty=true;
+  flushProfile();
 }
-/* v35 (044): Endless best score, separate key from the Normal best (throws). */
-function loadEndlessBest() {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    var v = localStorage.getItem('hanger-toss-best-endless');
-    return v === null ? null : parseInt(v, 10);
-  } catch (e) { return null; }
+function flushProfile(){
+  if(!sdk||!platform.loaded||!canInteract()||!platform.dirty||platform.saving)return;
+  platform.dirty=false;platform.saving=true;
+  var successful=false;
+  Promise.resolve().then(function(){
+    if(!canInteract()){platform.dirty=true;return;}
+    return Promise.resolve(sdk.game.saveData(JSON.stringify(profile))).then(function(){successful=true;platform.saveIssue=false;});
+  }).catch(function(){platform.saveIssue=true;platform.dirty=true;}).finally(function(){
+    platform.saving=false;
+    if(successful&&platform.dirty)flushProfile();
+  });
 }
-function saveEndlessBest(v) {
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem('hanger-toss-best-endless', String(v)); } catch (e) {}
+function applyPlatformAudio(){
+  if(!masterGain)return;
+  var now=actx.currentTime, gain=masterGain.gain;
+  gain.cancelScheduledValues(now);
+  if(!platform.audio||platform.paused)gain.setValueAtTime(0,now);
+  else gain.setTargetAtTime(VOLUME_GAINS[game.volume],now,.012);
+  if(!platform.paused)audioTick();
 }
+function scheduleFrame(){if(frameId===null&&canInteract())frameId=requestAnimationFrame(loop);}
+function pausePlatform(){
+  if(platform.paused)return;
+  platform.paused=true;
+  if(frameId!==null){cancelAnimationFrame(frameId);frameId=null;}
+  abandonCharge();dragMode=null;portraitDrag=null;
+  applyPlatformAudio();
+  if(actx){
+    musicNext=null;lastMusicGain=-1;lastFxGain=-1;
+    soundNodes.forEach(function(entry){try{entry.node.stop(actx.currentTime);}catch(ignored){}});
+    if(actx.suspend)actx.suspend().catch(function(){});
+  }
+}
+function resumePlatform(){
+  if(!platform.paused)return;
+  platform.paused=false;lastT=0;
+  if(platform.ready&&platform.audio&&actx&&actx.resume)actx.resume().catch(function(){});
+  applyPlatformAudio();scheduleFrame();flushProfile();
+}
+function timeout(p,ms){
+  var id;
+  return Promise.race([p,new Promise(function(_,reject){id=setTimeout(function(){reject(new Error('SDK timeout'));},ms);})]).finally(function(){clearTimeout(id);});
+}
+function preparePlayables(){
+  if(!sdk)return Promise.resolve();
+  platform.audio=sdk.system.isAudioEnabled();
+  sdk.system.onAudioEnabledChange(function(enabled){
+    platform.audio=!!enabled;
+    if(platform.audio&&canInteract()&&actx&&actx.resume)actx.resume().catch(function(){});
+    applyPlatformAudio();
+  });
+  sdk.system.onPause(pausePlatform);sdk.system.onResume(resumePlatform);
+  var read=timeout(Promise.resolve().then(function(){return sdk.game.loadData();}),3500).then(function(raw){
+    profile=decodeProfile(raw);platform.loaded=true;
+  }).catch(function(){platform.saveIssue=true;}); // Never overwrite a save that did not load.
+  var locale=timeout(Promise.resolve().then(function(){return sdk.system.getLanguage();}),1800).then(function(tag){
+    if(/^ja(?:-|$)/i.test(tag))game.lang='ja';
+  }).catch(function(){});
+  return Promise.all([read,locale]);
+}
+function startPlayable(){
+  if(sdk)sdk.game.firstFrameReady();
+  var images=[BG_IMG,THROWER_IMG,GUTS_IMG,POLE_IMG].map(function(image){
+    return image&&typeof image.decode==='function'?image.decode().catch(function(){}):Promise.resolve();
+  });
+  Promise.all([preparePlayables()].concat(images)).then(function(){
+    game.best=loadBest();game.endBest=loadEndlessBest();game.lifetimeThrows=loadTossCareer();game.theme=loadTheme();
+    document.documentElement.lang=game.lang;
+    startGame();
+    platform.ready=true;
+    scheduleFrame();
+  });
+}
+
+function loadBest() { return profile.best; }
+function saveBest(v) { profile.best=v; queueProfileSave(); }
+function loadEndlessBest() { return profile.endBest; }
+function saveEndlessBest(v) { profile.endBest=v; queueProfileSave(); }
 /* v35 (044): NPC level display name. */
 function npcName(level) {
   if (level === 'weak') return t('npcWeak');
@@ -1166,117 +1243,9 @@ function npcName(level) {
   return t('npcMid');
 }
 
-/* ---------- v36 (045): share result to SNS (clear / victory only) ---------- */
-/* The game never posts by itself (it needs the player's own SNS account);
-   it hands the result text + a screenshot to the player to post. */
-function shareResultText() {
-  if (game.clearScreen === 'endlessOver') {
-    if (game.lang === 'ja') return 'ハンガー投げ 達人モードで' + game.endScore + '個引っかけた！ #ハンガー投げ ' + GAME_URL;
-    return 'I hooked ' + game.endScore + ' hangers in Hanger Toss Master Mode! #HangerToss ' + GAME_URL;
-  }
-  if (game.clearScreen === 'vsResult' && game.vs) {
-    var n = npcName(game.vs.npc);
-    if (game.lang === 'ja') return 'ハンガー投げ VSで' + n + 'に勝利！ #ハンガー投げ ' + GAME_URL;
-    return 'I beat ' + n + ' in Hanger Toss VS! #HangerToss ' + GAME_URL;
-  }
-  if (game.clearScreen !== 'normalResult' || !game.runResult || game.runResult.preview) return null;
-  var throws = game.runResult.throws;
-  if (game.lang === 'ja') return 'ハンガー投げ ノーマルを' + throws + '投でクリア！ #ハンガー投げ ' + GAME_URL;
-  return 'I cleared Hanger Toss Normal in ' + throws + ' throws! #HangerToss ' + GAME_URL;
-}
-function dataURLToBlob(dataURL) {
-  var parts = dataURL.split(',');
-  var mime = parts[0].match(/:(.*?);/)[1];
-  var bstr = atob(parts[1]);
-  var n = bstr.length, u8 = new Uint8Array(n);
-  for (var i = 0; i < n; i++) u8[i] = bstr.charCodeAt(i);
-  return new Blob([u8], { type: mime });
-}
-function shareResult() {
-  if (!canvas) return;
-  var text = shareResultText();
-  if (!text) return;
-  var dataURL = canvas.toDataURL('image/png');
-  var file = null;
-  try { file = new File([dataURLToBlob(dataURL)], 'hanger-toss-result.png', { type: 'image/png' }); } catch (e) { file = null; }
-  /* Mobile: Web Share API shares text + image in one tap. Desktop fallback:
-     download the screenshot and open the X share intent with the text pre-filled. */
-  if (file && typeof navigator !== 'undefined' && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      var p = navigator.share({ text: text, files: [file] });
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) {}
-    return;
-  }
-  try {
-    var a = document.createElement('a');
-    a.href = dataURL; a.download = 'hanger-toss-result.png';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  } catch (e) {}
-  try { window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(text), '_blank'); } catch (e) {}
-}
-
-/* ---------- v37 (046): copy the result screenshot image itself to the clipboard ----------
-   The Windows share sheet copies the FILE (hanger-toss-result.png) and many apps
-   cannot paste a file that way — the user pressed its copy button and nothing
-   could be pasted. Writing the PNG image data itself (ClipboardItem image/png)
-   pastes straight into X / Discord / LINE / chat apps.
-   Returns the clipboard.write promise when one is in flight (so the harness can
-   await it), else null. */
-function downloadScreenshot(dataURL) {
-  try {
-    var a = document.createElement('a');
-    a.href = dataURL; a.download = 'hanger-toss-result.png';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  } catch (e) {}
-}
-/* Brief button feedback: 'ok' = copied, 'dl' = fell back to a download. */
-function copyFeedback(kind) {
-  game.copyMsg = kind || 'ok';
-  game.copyMsgUntil = (game.time || 0) + 1.5;
-}
-function copyLabel() {
-  var now = game.time || 0;
-  if (game.copyMsg && now < (game.copyMsgUntil || 0)) {
-    return game.copyMsg === 'dl' ? t('copyDl') : t('copyDone');
-  }
-  return t('copyImage');
-}
-function copyImage() {
-  if (!canvas) return null;
-  var dataURL = canvas.toDataURL('image/png');
-  var blob = null;
-  try { blob = dataURLToBlob(dataURL); } catch (e) { blob = null; }
-  if (!blob) { downloadScreenshot(dataURL); copyFeedback('dl'); return null; }
-  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
-    try {
-      var item = new ClipboardItem({ 'image/png': blob });
-      var p = navigator.clipboard.write([item]);
-      if (p && p.then) {
-        p.then(function () { copyFeedback('ok'); },
-               function () { downloadScreenshot(dataURL); copyFeedback('dl'); });
-        return p;
-      }
-      if (p) { copyFeedback('ok'); return p; }
-    } catch (e) { /* fall through to the download fallback below */ }
-  }
-  /* ClipboardItem unsupported or clipboard.write failed: download the screenshot
-     (same <a download> path as the share fallback) and say so on the button. */
-  downloadScreenshot(dataURL); copyFeedback('dl'); return null;
-}
-
-function loadTheme() {
-  try {
-    if (typeof localStorage === 'undefined') return 0;
-    var v = parseInt(localStorage.getItem('hanger-toss-theme'), 10);
-    return (isNaN(v) || v < 0 || v >= THEMES.length) ? 0 : v;
-  } catch (e) { return 0; }
-}
-function saveTheme(v) {
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem('hanger-toss-theme', String(v)); } catch (e) {}
-}
+function loadTheme() { return profile.theme; }
+function saveTheme(v) { profile.theme=v; queueProfileSave(); }
 /* Local career: thresholds unlock from real player throws in every mode. */
-var TOSS_CAREER_KEY='hanger-toss-lifetime-throws-v1';
 var TOSS_RANKS=[
   [0,'称号なし','No title yet'],
   [1,'物干し見習い','Clothesline Apprentice'],
@@ -1288,14 +1257,7 @@ var TOSS_RANKS=[
   [500,'投げすぎ','Throws Too Much'],
   [1000,'全てを捨てしもの','One Who Cast It All Away']
 ];
-function loadTossCareer(){
-  try{
-    var raw=typeof localStorage==='undefined'?null:localStorage.getItem(TOSS_CAREER_KEY);
-    if(raw===null || !/^\d+$/.test(raw))return 0;
-    var total=Number(raw);
-    return Number.isSafeInteger(total)?total:0;
-  }catch(e){return 0;}
-}
+function loadTossCareer() { return profile.throws; }
 function tossRankIndex(total){
   for(var i=TOSS_RANKS.length-1;i>0;i--)if(total>=TOSS_RANKS[i][0])return i;
   return 0;
@@ -1309,7 +1271,7 @@ function recordPlayerThrow(power){
   var previous=Math.max(game.lifetimeThrows,loadTossCareer());
   var now=Math.min(previous+1,Number.MAX_SAFE_INTEGER);
   game.lifetimeThrows=now;
-  try{if(typeof localStorage!=='undefined')localStorage.setItem(TOSS_CAREER_KEY,String(now));}catch(e){}
+  profile.throws=now;queueProfileSave();
   if(tossRankIndex(now)>tossRankIndex(previous)){
     game.newTossRank=now;
     game.newRankUntil=(game.time||0)+3.2;
@@ -1339,7 +1301,6 @@ var game = {
   waitT: 0, gutsT: 0, standT: 0, swing: 0, throwPoseT: 0,
   failed: [], particles: [], hitStop: 0,
   showHelp: false, bgmT: 0, bgmStep: 0, lastClank: 0,
-  copyMsg: null, copyMsgUntil: 0 /* v37 (046): copy-image button feedback ('ok' | 'dl') + its expiry (game.time) */
 };
 function spinLabel() {
   if (game.dNorm < 0.33) return t('slow');
@@ -2248,7 +2209,7 @@ function drawRange(ctx,cfg) {
     sketchText(ctx,rangeText('長押ししてためる','Hold to charge'),24,495,{bold:true,size:14});
     sketchText(ctx,rangeText('はなして投げる','Release to toss'),24,515,{size:13,color:PAPER_UI.muted});
   }
-  sketchButton(ctx,RANGE_RETRY,rangeText('このステージを再挑戦','Retry stage'),false,false,16);
+  if(!portraitQuery||!portraitQuery.matches)sketchButton(ctx,RANGE_RETRY,rangeText('このステージを再挑戦','Retry stage'),false,false,16);
   drawHUD(ctx);
   drawThrowButton(ctx);
   if(game.phase==='charging'){
@@ -2833,7 +2794,7 @@ function endThrowFail(fl) {
 }
 function cycleVolume() {
   game.volume=VOLUME_STEPS[(VOLUME_STEPS.indexOf(game.volume)+1)%VOLUME_STEPS.length];
-  if(masterGain)masterGain.gain.setTargetAtTime(VOLUME_GAINS[game.volume],actx.currentTime,.012);
+  applyPlatformAudio();
   audioTick();
 }
 function togglePause() {
@@ -2843,6 +2804,7 @@ function togglePause() {
 }
 function toggleLang() {
   game.lang = game.lang === 'ja' ? 'en' : 'ja';
+  document.documentElement.lang=game.lang;
   playClick();
 }
 /* v28 (037): set the hanger orientation. The grip is stored in the
@@ -3038,7 +3000,15 @@ function sketchTitleStart(ctx){
   line2(ctx,{x:0,y:29},{x:CV_W,y:29});
   drawHanger(ctx,26,17,0,.16,{x:0,y:0},undefined,{color:sketchTint().line,width:8},false);
   sketchText(ctx,game.lang==='ja'?'ハンガー投げ':'HANGER TOSS',48,15,{bold:true,size:18});
-  if(game.lang==='ja')sketchText(ctx,'HANGER TOSS',175,16,{bold:true,size:10,color:PAPER_UI.muted});
+  sketchText(ctx,'murasa_me',240,16,{bold:true,size:10,color:PAPER_UI.muted});
+}
+function drawThemePalette(ctx){
+  for(var ti=0;ti<PAPER_ACCENTS.length;ti++){
+    ctx.fillStyle=PAPER_ACCENTS[ti].soft;rr(ctx,40+ti*32,HUD_THEME_Y,22,22,6);ctx.fill();
+    ctx.strokeStyle=ti===game.theme?PAPER_UI.ink:PAPER_ACCENTS[ti].line;
+    ctx.lineWidth=ti===game.theme?2:1;ctx.stroke();
+    ctx.fillStyle=PAPER_ACCENTS[ti].line;ctx.beginPath();ctx.arc(51+ti*32,HUD_THEME_Y+11,4,0,Math.PI*2);ctx.fill();
+  }
 }
 function drawHUD(ctx){
   ctx.save();
@@ -3078,12 +3048,7 @@ function drawHUD(ctx){
   sketchText(ctx,'× '+hudVal,67,108,{size:24,bold:true});
   sketchText(ctx,hudBest,280,108,{size:13,align:'right',bold:true,max:122});
   sketchText(ctx,hudSub,40,127,{size:12,color:PAPER_UI.muted});
-  if(!rangeStage()) for(var ti=0;ti<PAPER_ACCENTS.length;ti++){
-    ctx.fillStyle=PAPER_ACCENTS[ti].soft;rr(ctx,40+ti*32,HUD_THEME_Y,22,22,6);ctx.fill();
-    ctx.strokeStyle=ti===game.theme?PAPER_UI.ink:PAPER_ACCENTS[ti].line;
-    ctx.lineWidth=ti===game.theme?2:1;ctx.stroke();
-    ctx.fillStyle=PAPER_ACCENTS[ti].line;ctx.beginPath();ctx.arc(51+ti*32,HUD_THEME_Y+11,4,0,Math.PI*2);ctx.fill();
-  }
+  if(!rangeStage()&&(!portraitQuery||!portraitQuery.matches))drawThemePalette(ctx);
 
   sketchText(ctx,t('gripLabel'),342,48,{bold:true,size:13,max:157,color:PAPER_UI.muted});
   sketchText(ctx,t('spin')+'：'+spinLabel()+(game.grip?'・'+spinDirLabel():''),618,48,{size:12,align:'right',max:139,color:tint.line});
@@ -3437,10 +3402,11 @@ function drawYardDuelists(ctx){
   drawNpcThrowerImage(ctx);
   ctx.restore();
 }
-function drawThrowButton(ctx) {
+function drawThrowButton(ctx,rect) {
+  if(!rect&&portraitQuery&&portraitQuery.matches)return;
   var enabled = (game.phase === 'ready' || game.phase === 'charging') && !(game.mode === 'endless' && game.endThrowsUsed >= ENDLESS_THROWS_PER_RING); /* v35 (044): greyed out when out of throws on this ○ */
   var label=game.phase==='charging'?t('power')+' '+Math.round(game.power)+'%':t('throwBtn');
-  sketchButton(ctx,THROW_BTN,label,true,!enabled,21);
+  sketchButton(ctx,rect||THROW_BTN,label,true,!enabled,rect?30:21);
 }
 
 function drawOverlay(ctx, x, y, w, h) {
@@ -3604,10 +3570,7 @@ function drawGamePaper(ctx) {
       x,321,13,PAPER_PLUM,'left','800',327);
     paperTrophy(ctx);
     drawTossRank(ctx,r.lifetimeThrows,x,347,496,true);
-    if(full){
-      if(!r.preview)paperButton(ctx,RESULT_SHARE_BTN,t('share'),false);
-      paperButton(ctx,RESULT_COPY_BTN,copyLabel(),false);
-    }else paperButton(ctx,RESULT_RETRY_BTN,rangeText('同じステージをもう一度','Retry this stage'),false);
+    if(!full)paperButton(ctx,RESULT_RETRY_BTN,rangeText('同じステージをもう一度','Retry this stage'),false);
     paperButton(ctx,RESULT_MENU_BTN,t('resultMenu'),true);
   }else if(screen==='mode'||screen==='stageSelect'){
     var choose=screen==='stageSelect';
@@ -3648,8 +3611,6 @@ function drawGamePaper(ctx) {
     paperStat(ctx,489,178,239,t('best'),game.endBest===null?'—':String(game.endBest),PAPER_PLUM);
     paperButton(ctx,END_RETRY_BTN,t('retryEndless'),true);
     paperButton(ctx,END_MODE_BTN,t('resultMenu'),false);
-    paperButton(ctx,SHARE_BTN,t('share'),false);
-    paperButton(ctx,COPY_BTN,copyLabel(),false);
   }else if(screen==='vsResult' && game.vs){
     var win=game.vs.you>game.vs.npcWins;
     paperFrame(ctx,rangeText('対戦モード','VERSUS'),t(win?'vsWin':'vsLose'),vsArenaName(game.vs.arena)+'  /  '+t('npcLabel')+': '+npcName(game.vs.npc));
@@ -3658,7 +3619,6 @@ function drawGamePaper(ctx) {
     paperButton(ctx,VS_RETRY_BTN,t('retryVs'),true);
     paperButton(ctx,VS_MODE_BTN,t('resultMenu'),false);
     paperButton(ctx,VS_NPC_BTN,t('changeNpc'),false);
-    if(win){paperButton(ctx,SHARE_BTN,t('share'),false);paperButton(ctx,COPY_BTN,copyLabel(),false);}
   }
   ctx.restore();
 }
@@ -3720,30 +3680,104 @@ function draw() {
 /* ---------- main loop ---------- */
 var lastT = 0;
 function loop(ts) {
-  requestAnimationFrame(loop);
-  var dt = Math.min(0.033, ((ts - lastT) / 1000) || 0.016);
+  frameId=null;
+  if(!canInteract())return;
+  var dt=lastT?Math.min(.033,Math.max(0,(ts-lastT)/1000)):.016;
   lastT = ts;
   game.time = (game.time || 0) + dt;
   audioTick();
   if (!game.paused) update(dt);
-  draw();
+  draw();presentFrame();
+  if(!platform.notified){
+    document.getElementById('loading').hidden=true;
+    platform.notified=true;
+    if(sdk)sdk.game.gameReady();
+  }
+  scheduleFrame();
 }
 
 /* ---------- input wiring ---------- */
-var canvas = null, ctx = null;
-if (typeof document !== 'undefined' && document.getElementById) {
-  canvas = document.getElementById('game');
-  if (canvas && canvas.getContext) ctx = canvas.getContext('2d');
+
+var canvas=null,ctx=null,scene=null,presentation=null;
+var portraitLayout=null,portraitDrag=null;
+var portraitQuery=typeof matchMedia==='function'&&matchMedia('(max-aspect-ratio: 4/5)');
+if(typeof document!=='undefined'&&document.getElementById){
+  canvas=document.getElementById('game');
+  if(canvas){
+    presentation=canvas.getContext('2d');
+    scene=document.createElement('canvas');scene.width=CV_W;scene.height=CV_H;
+    ctx=scene.getContext('2d');
+  }
 }
-function canvasPos(e) {
-  var r = canvas.getBoundingClientRect();
-  return { x: (e.clientX - r.left) * (CV_W / r.width), y: (e.clientY - r.top) * (CV_H / r.height) };
+// Each entry is a source rectangle, a destination origin and a uniform scale.
+// Hit testing uses the same transforms as drawing, without changing physics.
+function presentationMap(portrait,overlay){
+  if(!portrait)return {w:960,h:540,parts:[[0,0,960,540,0,0,1]]};
+  var header=[600,3,346,25,15,34,1.29];
+  if(overlay)return {w:480,h:662,parts:[[178,76,604,395,10,169,.76],header]};
+  return {w:480,h:662,parts:[
+    [0,159,960,365,0,75,.5],
+    [18,32,284,128,10,263,.69],
+    [328,31,304,128,10,358,.78], [642,31,300,128,253,358,.73],
+    [360,480,240,50,30,474,1.75,'throw'], header
+  ]};
+}
+function presentFrame(){
+  if(!presentation)return;
+  var isPortrait=!!(portraitQuery&&portraitQuery.matches);
+  var overlay=game.state==='clear'||game.paused||game.showHelp;
+  var layout=presentationMap(isPortrait,overlay);
+  if(isPortrait&&!overlay){
+    if(rangeStage())layout.parts.push([705,477,231,55,219,575,1,'retry']);
+    else layout.parts.push([38,163,122,26,20,578,1.22,'palette']);
+  }
+  if(canvas.width!==layout.w||canvas.height!==layout.h){
+    canvas.width=layout.w;canvas.height=layout.h;
+    if(dragMode==='angle'){portraitDrag=null;dragMode=null;}
+  }
+  portraitLayout=isPortrait?layout:null;
+  presentation.fillStyle='#fff3dc';presentation.fillRect(0,0,layout.w,layout.h);
+  layout.parts.forEach(function(p){
+    if(!p[7])presentation.drawImage(scene,p[0],p[1],p[2],p[3],p[4],p[5],p[2]*p[6],p[3]*p[6]);
+    else if(p[7]==='throw')drawThrowButton(presentation,{x:p[4],y:p[5],w:p[2]*p[6],h:p[3]*p[6]});
+    else if(p[7]==='retry')sketchButton(presentation,{x:p[4],y:p[5],w:p[2],h:p[3]},rangeText('このステージを再挑戦','Retry stage'),false,false,16);
+    else{
+      presentation.save();presentation.translate(p[4]-p[0]*p[6],p[5]-p[1]*p[6]);presentation.scale(p[6],p[6]);
+      drawThemePalette(presentation);presentation.restore();
+    }
+  });
+  presentation.textAlign='center';
+  if(isPortrait){
+    presentation.fillStyle='#403047';presentation.font='bold 19px sans-serif';
+    presentation.fillText(rangeText('ハンガー投げ','Hanger Toss')+'  ·  murasa_me',240,26);
+    if(!overlay&&game.mode==='normal'&&(game.stage===2||game.roadDamage>0)){
+      sketchText(presentation,rangeText('賠償金','Damages'),445,291,{size:15,align:'right',color:PAPER_UI.red});
+      sketchText(presentation,'¥'+ROAD_MONEY.format(game.roadDamage||0),445,317,{size:23,align:'right',bold:true,color:PAPER_UI.red});
+    }
+  }
+  if(platform.saveIssue){
+    presentation.fillStyle='#692f39';presentation.fillRect(0,layout.h-22,layout.w,22);
+    presentation.font='bold 12px sans-serif';presentation.fillStyle='#fff3dc';
+    presentation.fillText(rangeText('クラウド保存に接続できません','Cloud save unavailable'),layout.w/2,layout.h-7);
+  }
+}
+function canvasPos(e,remember){
+  var r=canvas.getBoundingClientRect();
+  if(!r.width||!r.height)return {x:-1,y:-1};
+  var px=(e.clientX-r.left)*canvas.width/r.width,py=(e.clientY-r.top)*canvas.height/r.height;
+  if(!portraitLayout)return {x:px,y:py};
+  var p=!remember&&portraitDrag?portraitDrag:portraitLayout.parts.find(function(a){
+    return px>=a[4]&&py>=a[5]&&px<=a[4]+a[2]*a[6]&&py<=a[5]+a[3]*a[6];
+  });
+  if(remember)portraitDrag=p||null;
+  return p?{x:p[0]+(px-p[4])/p[6],y:p[1]+(py-p[5])/p[6]}:{x:-1,y:-1};
 }
 if (canvas && ctx) {
   canvas.addEventListener('pointerdown', function (e) {
+    if(!canInteract()||e.isPrimary===false||(e.button!=null&&e.button!==0))return;
     e.preventDefault();
     ensureAudio();
-    var p = canvasPos(e);
+    var p = canvasPos(e,true);
     if (game.showHelp) { game.showHelp = false; return; }
     if (hitRect(p, BTN_EN)) { toggleLang(); return; }
     if (hitRect(p, BTN_HELP)) { abandonCharge(); game.showHelp = true; return; }
@@ -3771,10 +3805,7 @@ if (canvas && ctx) {
         if (hitRect(p,BACK_BTN)) {game.clearScreen='mode';playClick();return;}
       } else if (game.clearScreen === 'normalResult' || game.clearScreen === 'practiceResult') {
         if(hitRect(p,RESULT_MENU_BTN)) {openModeMenu(false);return;}
-        if(game.clearScreen==='normalResult'){
-          if(!game.runResult.preview && hitRect(p,RESULT_SHARE_BTN)){shareResult();return;}
-          if(hitRect(p,RESULT_COPY_BTN)){copyImage();return;}
-        }else if(hitRect(p,RESULT_RETRY_BTN)){startPractice(game.practiceStage);return;}
+        if(game.clearScreen==='practiceResult' && hitRect(p,RESULT_RETRY_BTN)){startPractice(game.practiceStage);return;}
       } else if (game.clearScreen === 'vsArena') {
         if (hitRect(p,VS_ROOM_BTN)) {chooseVsArena('room');return;}
         if (hitRect(p,VS_YARD_BTN)) {chooseVsArena('yard');return;}
@@ -3790,14 +3821,10 @@ if (canvas && ctx) {
       } else if (game.clearScreen === 'endlessOver') {
         if (hitRect(p,END_RETRY_BTN)) {startEndless();return;}
         if (hitRect(p,END_MODE_BTN)) {openModeMenu(false);return;}
-        if (hitRect(p,SHARE_BTN)) {shareResult();return;}
-        if (hitRect(p,COPY_BTN)) {copyImage();return;}
       } else if (game.clearScreen === 'vsResult') {
         if (hitRect(p,VS_RETRY_BTN)) {startVS(game.vs.npc,game.vs.arena);return;}
         if (hitRect(p,VS_MODE_BTN)) {openModeMenu(false);return;}
         if (hitRect(p,VS_NPC_BTN)) {game.pendingVsArena=game.vs.arena;game.npcBack='vsResult';game.clearScreen='npc';playClick();return;}
-        if (game.vs.you>game.vs.npcWins && hitRect(p,SHARE_BTN)) {shareResult();return;}
-        if (game.vs.you>game.vs.npcWins && hitRect(p,COPY_BTN)) {copyImage();return;}
       }
       return;
     }
@@ -3828,17 +3855,22 @@ if (canvas && ctx) {
     }
   });
   canvas.addEventListener('pointermove', function (e) {
-    if (dragMode === 'angle') setAngleFromPoint(canvasPos(e));
+    if(canInteract()&&e.isPrimary!==false&&dragMode==='angle')setAngleFromPoint(canvasPos(e));
   });
   canvas.addEventListener('pointerup', function (e) {
+    if(!canInteract()||e.isPrimary===false)return;
+    portraitDrag=null;
     if (dragMode === 'throw') { if (game.phase === 'charging') doThrow(); dragMode = null; }
     else if (dragMode === 'angle') { dragMode = null; }
   });
-  canvas.addEventListener('pointercancel', function () {
+  canvas.addEventListener('pointercancel', function (e) {
+    if(!canInteract()||e.isPrimary===false)return;
+    portraitDrag=null;
     if (dragMode === 'throw' && game.phase === 'charging') { game.phase = 'ready'; game.power = 0; }
     dragMode = null;
   });
   document.addEventListener('keydown', function (e) {
+    if(!canInteract())return;
     if(e.code==='Escape'){
       if(e.repeat)return;
       if(game.showHelp){game.showHelp=false;return;}
@@ -3886,100 +3918,10 @@ if (canvas && ctx) {
       togglePause();
     }
   });
-  document.addEventListener('visibilitychange',audioTick);
   document.addEventListener('keyup', function (e) {
-    if (e.code==='Space' && game.state==='playing' && !game.paused && !game.showHelp && game.phase==='charging') doThrow();
+    if (canInteract() && e.code==='Space' && game.state==='playing' && !game.paused && !game.showHelp && game.phase==='charging') doThrow();
   });
-  startGame(); /* Normal always begins in the room unless review entry is requested. */
-  if(typeof location!=='undefined') {
-    var params=new URLSearchParams(location.search),preview=params.get('rangeStage');
-    if(params.get('lang')==='ja'||params.get('lang')==='en')game.lang=params.get('lang');
-    if(/^[234]$/.test(preview||'')){game.previewRun=true;rangeEnter(Number(preview)-1);}
-  }
-  requestAnimationFrame(loop);
-}
-
-/* ---------- debug / test hook (also used by the Node harness) ---------- */
-if (typeof globalThis !== 'undefined') {
-  globalThis.HANGER_TOSS_DEBUG = {
-    version: 'v39',
-    simulateThrow: simulateThrow,
-    newFlight: newFlight,
-    stepFlight: stepFlight,
-    checkCatch: checkCatch,
-    loopCenterPos: loopCenterPos,
-    hookArcPoints: hookArcPoints,
-    localToWorld: localToWorld, catchPivotPos: catchPivotPos,
-    comPos: comPos, comVel: comVel,
-    hangerWirePoints: hangerWirePoints,
-    nearestWirePoint: nearestWirePoint,
-    drawHanger: drawHanger, drawHangerPath: drawHangerPath,
-    restingTransform: restingTransform,
-    settlePose: settlePose,
-    updateFailed: updateFailed,
-    maybeClank: maybeClank,
-    randomCatchPoint: randomCatchPoint,
-    setCatchPointsXY: setCatchPointsXY, /* v25 (034): set the ○ list from {x,y,t} points */
-    setCatchPointT: setCatchPointT,
-    catchPointT: catchPointT,
-    setCatchPoints: setCatchPoints, /* v20 (026): set the ○ list from t values */
-    randomGripPoint: randomGripPoint,
-    setRandomGrip: setRandomGrip,
-    setFlip: function (b) { return applyFlip(b); }, /* v20 (027); v28 (037): mirrors the grip with the wire */
-    startGame: startGame,
-    retryGame: retryGame,
-    newNpcFlight: newNpcFlight, /* v35 (044) */
-    makeFlight: makeFlight, /* v35 (044) */
-    startEndless: startEndless, /* v35 (044) */
-    startVS: startVS, /* v35 (044) */
-    nextVsRound: nextVsRound, /* v35 (044) */
-    npcThrow: npcThrow, /* v35 (044) */
-    findNpcSolution: findNpcSolution, /* v35 (044) */
-    simulateNpcThrow: simulateNpcThrow, /* v35 (044) */
-    hangerPairCollide: hangerPairCollide, /* v35 (044) */
-    endlessGameOver: endlessGameOver, /* v35 (044) */
-    setEndlessRing: setEndlessRing, /* v35 (044) */
-    randomVsRing: randomVsRing, /* v35 (044) */
-    npcName: npcName, /* v35 (044) */
-    shareResultText: shareResultText, shareResult: shareResult, /* v36 (045) */
-    copyImage: copyImage, copyLabel: copyLabel, copyFeedback: copyFeedback, downloadScreenshot: downloadScreenshot, /* v37 (046) */
-    GAME_URL: GAME_URL, SHARE_BTN: SHARE_BTN, COPY_BTN: COPY_BTN, /* v36 (045); v37 (046) */
-    NPC_LEVELS: NPC_LEVELS, /* v35 (044) */
-    NPC_GOOD_ANG_ERR: NPC_GOOD_ANG_ERR, NPC_GOOD_POW_ERR: NPC_GOOD_POW_ERR, /* v35 (044): tuned good-throw errors */
-    ENDLESS_THROWS_PER_RING: ENDLESS_THROWS_PER_RING, /* v35 (044) */
-    ENDLESS_T_STEP: ENDLESS_T_STEP, /* v35 (044) */
-    ENDLESS_T_MAX: ENDLESS_T_MAX, /* v35 (044) */
-    VS_ROUNDS_TO_WIN: VS_ROUNDS_TO_WIN, /* v35 (044) */
-    VS_ROUND_PAUSE: VS_ROUND_PAUSE, /* v35 (044) */
-    NPC_HAND: NPC_HAND, /* v35 (044) */
-    VS_ROD_A: VS_ROD_A, VS_ROD_B: VS_ROD_B, /* v35 (044) */
-    NPC_COLOR: NPC_COLOR, HH_CONTACT: HH_CONTACT, /* v35 (044) */
-    drawThrowerImage: drawThrowerImage,
-    THROWER_S: THROWER_S, THROWER_DX: THROWER_DX, THROWER_DY: THROWER_DY, THROWER_DX_R: THROWER_DX_R,
-    SETTLE_TIME: SETTLE_TIME,
-    CLANK_COOLDOWN: CLANK_COOLDOWN,
-    resolveCatch: resolveCatch, /* v26 (035): immediate hook/slip resolution (replaces enterHanging) */
-    currentRing: currentRing, /* v26 (035): the current stage's ○ */
-    endThrowFail: endThrowFail,
-    update: update, /* v26 (035): exposed so the harness can drive the game (no hang hold any more) */
-    HANGER_SEGMENTS: HANGER_SEGMENTS,
-    WIRE_PARTS: WIRE_PARTS,
-    game: game,
-    get flip() { return game.flip; }, /* v20 (027): current hanger orientation */
-    catchPoints: CATCH_POINTS, /* v20 (026): live list of {x, y, t, done} */
-    constants: {
-      VIEW_SCALE: VIEW_SCALE, WORLD_W: WORLD_W, WORLD_H: WORLD_H,
-      GRAVITY: GRAVITY, LOOP_FIT_RADIUS: LOOP_FIT_RADIUS, GAP_MIN: GAP_MIN, GAP_MAX: GAP_MAX, CATCH_POINTS: CATCH_POINTS,
-      HANGER_SCALE: HANGER_SCALE, GRIP_NORM: GRIP_NORM, TRIANGLE_SIDE: TRIANGLE_SIDE, TRIANGLE_SIDE_SCREEN: TRIANGLE_SIDE_SCREEN,
-      CONTACT_DIST: CONTACT_DIST, WIRE_HALF_WIDTH: WIRE_HALF_WIDTH, BOUNCE_E_HOOK: BOUNCE_E_HOOK, BOUNCE_E_BODY: BOUNCE_E_BODY, HANGER_INERTIA: HANGER_INERTIA,
-      ROD_A: ROD_A, ROD_B: ROD_B, ROD_N_UP: ROD_N_UP, HAND: HAND,
-      CATCH_MAX_SPEED: CATCH_MAX_SPEED, SLIP_THRESHOLD: SLIP_THRESHOLD,
-      HOOK_LOOP_CENTER: HOOK_LOOP_CENTER, HOOK_LOOP_RADIUS: HOOK_LOOP_RADIUS,
-      HOOK_TIP: HOOK_TIP, HOOK_BASE: HOOK_BASE, HOOK_TOP: HOOK_TOP,
-      APEX: APEX, BODY_L: BODY_L, BODY_R: BODY_R,
-      DESPAWN_MIN_X: DESPAWN_MIN_X, DESPAWN_MAX_X: DESPAWN_MAX_X, DESPAWN_MIN_Y: DESPAWN_MIN_Y
-    }
-  };
+  requestAnimationFrame(startPlayable);
 }
 </script>
 </body>
